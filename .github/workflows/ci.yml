@@ -32,6 +32,9 @@ jobs:
           fi
           echo "OK on ${RUNNER_NAME:-unknown} (${RUNNER_OS:-unknown}/${RUNNER_ARCH:-unknown})"
 
+      - name: Test App Review evidence checks offline
+        run: bash .github/actions/app-review-evidence/test.sh
+
       - name: Install and run Gitleaks without sudo
         run: |
           set -euo pipefail
