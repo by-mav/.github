@@ -1,0 +1,19 @@
+name: App Review evidence
+description: Check the selected build against private review notes and video in App Store Connect
+inputs:
+  versions:
+    description: JSON from asc versions list
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Verify first submissions and rejected versions
+      shell: bash
+      env:
+        VERSIONS: ${{ inputs.versions }}
+      run: |
+        set -euo pipefail
+        ids=$(jq -er -f "$GITHUB_ACTION_PATH/versions.jq" "$VERSIONS")
+        while read -r id; do
+          [[ -z "$id" ]] || bash "$GITHUB_ACTION_PATH/check.sh" "$id"
+        done <<<"$(jq -r '.[]' <<<"$ids")"

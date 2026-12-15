@@ -34,7 +34,7 @@ jobs:
     runs-on: [self-hosted, Linux, X64, monstrinho]
     timeout-minutes: 10
     env:
-      ASC_VERSION: 5.17.1
+      ASC_VERSION: 7.8.0
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_PRIVATE_KEY_B64: ${{ secrets.ASC_PRIVATE_KEY_B64 }}
@@ -133,6 +133,16 @@ jobs:
             fi
           done < "$RUNNER_TEMP/versoes.txt"
           echo "found=yes" >> "$GITHUB_OUTPUT"
+
+      - name: Aviso de validação local
+        if: env.ASC_KEY_ID == ''
+        run: echo "::warning::Sem acesso à Apple. Valide as evidências com app-review-evidence antes de enviar para revisão."
+
+      - name: Evidências da primeira revisão e de reenvios
+        if: steps.version.outcome == 'success' && github.ref == 'refs/heads/main'
+        uses: by-mav/.github/.github/actions/app-review-evidence@main
+        with:
+          versions: ${{ runner.temp }}/versions.json
 
       - name: O que mudaria
         if: steps.version.outputs.found != '' && github.event_name == 'pull_request'
