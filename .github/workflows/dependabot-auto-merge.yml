@@ -19,6 +19,7 @@ permissions:
 jobs:
   dependabot:
     runs-on: [self-hosted, Linux, X64, monstrinho]
+    timeout-minutes: 15
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     steps:
       - name: Dependabot metadata
@@ -26,10 +27,47 @@ jobs:
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98
         with:
           github-token: "${{ secrets.GITHUB_TOKEN }}"
-      - name: Enable auto-merge for Dependabot PRs
+      - name: Enable auto-merge or merge after CI passes
         if: steps.metadata.outputs.update-type != 'version-update:semver-major'
-        run: gh pr merge --auto "--${MERGE_METHOD}" "$PR_URL"
         env:
           MERGE_METHOD: ${{ inputs.merge-method }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh pr merge --auto "--${MERGE_METHOD}" "$PR_URL" 2>/dev/null; then
+            echo "Native auto-merge enabled."
+            exit 0
+          fi
+
+          echo "Native auto-merge unavailable; waiting for other PR checks..."
+          for _ in $(seq 1 60); do
+            sleep 10
+            state="$(gh pr view "$PR_URL" --json statusCheckRollup --jq '
+              [(.statusCheckRollup // [])[] | select((.name // "") != "dependabot" and (.workflowName // "") != "Dependabot auto-merge")] as $checks
+              | if ($checks | length) == 0 then "NONE"
+                elif any($checks[]; (.status // "") != "COMPLETED") then "PENDING"
+                elif any($checks[]; (.conclusion // "") | IN("FAILURE","TIMED_OUT","CANCELLED","ACTION_REQUIRED","STALE")) then "FAILED"
+                elif any($checks[]; (.conclusion // "") == "SUCCESS") then "PASS"
+                else "NO_SUCCESS"
+                end
+            ')"
+            echo "Other checks state: $state"
+            case "$state" in
+              PASS)
+                gh pr merge "--${MERGE_METHOD}" "$PR_URL"
+                exit 0
+                ;;
+              FAILED)
+                echo "A check failed; leaving PR open."
+                exit 0
+                ;;
+              PENDING|NONE)
+                ;;
+              *)
+                echo "No successful check found ($state); leaving PR open."
+                exit 0
+                ;;
+            esac
+          done
+          echo "Timed out waiting for checks; leaving PR open."
